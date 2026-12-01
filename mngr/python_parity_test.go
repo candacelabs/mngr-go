@@ -16,7 +16,23 @@ import (
 	"time"
 
 	mngrv1 "github.com/candacelabs/mngr-go/proto/mngr/v1"
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
+	"go.uber.org/mock/gomock"
+	"google.golang.org/protobuf/proto"
 )
+
+//go:generate go tool mockgen -source=python_parity_test.go -aux_files=mngr=service.go -destination=python_parity_mock_test.go -package=mngr -build_constraint=linux -mock_names=parityProvider=MockParityProvider
+
+type parityProvider interface {
+	Provider
+	Creator
+	Lister
+	Starter
+	Stopper
+	Destroyer
+	Executor
+}
 
 type pythonFixture struct {
 	executable string
@@ -24,26 +40,18 @@ type pythonFixture struct {
 	env        []string
 }
 
-func newPythonFixture(t *testing.T) pythonFixture {
-	t.Helper()
+func newPythonFixture(ctx ginkgo.SpecContext) pythonFixture {
+	ginkgo.GinkgoHelper()
 	executable := os.Getenv("MNGR_PYTHON_PARITY_BIN")
 	if executable == "" {
-		t.Skip("set MNGR_PYTHON_PARITY_BIN to an installed Python mngr")
+		ginkgo.Skip("set MNGR_PYTHON_PARITY_BIN to an installed Python mngr")
 	}
-	root, err := os.MkdirTemp("", "mngr-parity-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	root := ginkgo.GinkgoT().TempDir()
 	for _, dir := range []string{"state", "config", "tmux", "work"} {
-		if err := os.Mkdir(filepath.Join(root, dir), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		gomega.Expect(os.Mkdir(filepath.Join(root, dir), 0o700)).To(gomega.Succeed())
 	}
 	config := filepath.Join(root, "config", "settings.local.toml")
-	if err := os.WriteFile(config, []byte("[providers.modal]\nis_enabled = false\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	gomega.Expect(os.WriteFile(config, []byte("[providers.modal]\nis_enabled = false\n"), 0o600)).To(gomega.Succeed())
 	env := slices.DeleteFunc(os.Environ(), func(value string) bool {
 		return strings.HasPrefix(value, "TMUX=") || strings.HasPrefix(value, "TMUX_PANE=")
 	})
@@ -54,19 +62,16 @@ func newPythonFixture(t *testing.T) pythonFixture {
 			"MNGR_PROJECT_CONFIG_DIR="+filepath.Dir(config), "MNGR_ROOT_NAME=mngr",
 			"MNGR_PREFIX=contract-test-", "MNGR_HEADLESS=1", "TMUX_TMPDIR="+filepath.Join(root, "tmux")),
 	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
 		_ = fixture.command(ctx, "tmux", "kill-server").Run()
-	})
+	}, ginkgo.NodeTimeout(5*time.Second))
 	for _, args := range [][]string{
 		{"init", "-q"},
 		{"-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Contract Fixture",
 			"-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "fixture"},
 	} {
-		if out, err := fixture.command(t.Context(), "git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v (%s)", args, err, out)
-		}
+		out, err := fixture.command(ctx, "git", args...).CombinedOutput()
+		gomega.Expect(err).NotTo(gomega.HaveOccurred(), "git %v: %s", args, out)
 	}
 	return fixture
 }
@@ -78,104 +83,121 @@ func (fixture pythonFixture) command(ctx context.Context, executable string, arg
 	return command
 }
 
-func (fixture pythonFixture) invoke(t *testing.T, expected int32, operation mngrv1.PythonCommand, args ...string) *mngrv1.PythonResult {
-	t.Helper()
+func (fixture pythonFixture) invoke(ctx ginkgo.SpecContext, expected int32, operation mngrv1.PythonCommand, args ...string) *mngrv1.PythonResult {
+	ginkgo.GinkgoHelper()
 	invocation := &mngrv1.PythonInvocation{Command: operation, Argv: args, TimeoutSeconds: 45}
-	if _, err := mngrv1.RefinePythonInvocation(invocation); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(invocation.GetTimeoutSeconds())*time.Second)
+	_, err := mngrv1.RefinePythonInvocation(invocation)
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+	commandCtx, cancel := context.WithTimeout(ctx, time.Duration(invocation.GetTimeoutSeconds())*time.Second)
 	defer cancel()
 	name := strings.ToLower(strings.TrimPrefix(invocation.GetCommand().String(), "PYTHON_COMMAND_"))
-	command := fixture.command(ctx, fixture.executable, append([]string{name}, invocation.GetArgv()...)...)
+	command := fixture.command(commandCtx, fixture.executable, append([]string{name}, invocation.GetArgv()...)...)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
-	err := command.Run()
-	if err != nil {
+	if err := command.Run(); err != nil {
 		var exit *exec.ExitError
-		if !errors.As(err, &exit) {
-			t.Fatalf("Python mngr %s: %v", name, err)
-		}
+		gomega.Expect(errors.As(err, &exit)).To(gomega.BeTrue(), "Python mngr %s: %v", name, err)
 	}
 	result := &mngrv1.PythonResult{CliExitCode: int32(command.ProcessState.ExitCode()), Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
-	if _, err := mngrv1.RefinePythonResult(result); err != nil {
-		t.Fatal(err)
-	}
-	if result.GetCliExitCode() != expected {
-		t.Fatalf("Python mngr %s exit %d, wanted %d: %s", name, result.GetCliExitCode(), expected, stderr.Bytes())
-	}
+	_, err = mngrv1.RefinePythonResult(result)
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+	gomega.Expect(result.GetCliExitCode()).To(gomega.Equal(expected), "Python mngr %s: %s", name, stderr.Bytes())
 	return result
 }
 
 func TestPythonCommandLifecycleParity(t *testing.T) {
-	python := newPythonFixture(t)
-	goManager := localTestService(t)
-	ctx := t.Context()
-	name := "contract-fixture"
-	request := &mngrv1.CreateRequest{Name: name, AgentType: "command", Workspace: python.dir, Command: []string{"sleep", "150"}}
-	goAgent, err := goManager.Create(ctx, request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	createArgs := []string{name, "--type", "command", "--no-connect", "--no-ensure-clean", "--format", "json", "--", "sleep", "150"}
-	pythonCreated := python.invoke(t, 0, mngrv1.PythonCommand_PYTHON_COMMAND_CREATE, createArgs...)
-	var pythonAgent struct {
-		ID string `json:"agent_id"`
-	}
-	if err := json.Unmarshal(pythonCreated.GetStdout(), &pythonAgent); err != nil || pythonAgent.ID == "" {
-		t.Fatalf("Python create did not return an agent ID: %s, %v", pythonCreated.GetStdout(), err)
-	}
-	compareAgentLists(t, python, goManager)
-	python.invoke(t, 1, mngrv1.PythonCommand_PYTHON_COMMAND_CREATE, createArgs...)
-	if _, err := goManager.Create(ctx, request); !errors.Is(err, ErrConflict) {
-		t.Fatalf("Go create accepted duplicate: %v", err)
-	}
-	pythonReuse := python.invoke(t, 0, mngrv1.PythonCommand_PYTHON_COMMAND_CREATE, append([]string{"--reuse"}, createArgs...)...)
-	var reused struct {
-		ID string `json:"agent_id"`
-	}
-	if err := json.Unmarshal(pythonReuse.GetStdout(), &reused); err != nil || reused.ID != pythonAgent.ID {
-		t.Fatalf("Python reuse changed identity: %s, %v", pythonReuse.GetStdout(), err)
-	}
-	goReuse, err := goManager.Create(ctx, &mngrv1.CreateRequest{Name: name, Reuse: true})
-	if err != nil || goReuse.GetId() != goAgent.GetId() {
-		t.Fatalf("Go reuse changed identity: %v, %v", goReuse, err)
-	}
-	goID := goAgent.GetId()
-	command := "printf '%s' 'mngr contract output'"
-	goExec, err := goManager.Exec(ctx, &mngrv1.ExecRequest{Id: goID, ShellCommand: command})
-	pythonExec := python.invoke(t, 0, mngrv1.PythonCommand_PYTHON_COMMAND_EXEC, name, command)
-	if err != nil || len(goExec.GetStdout()) == 0 || !bytes.HasPrefix(pythonExec.GetStdout(), goExec.GetStdout()) {
-		t.Fatalf("successful command output differs: Go %v (%v), Python %q", goExec, err, pythonExec.GetStdout())
-	}
-	python.invoke(t, 1, mngrv1.PythonCommand_PYTHON_COMMAND_EXEC, name, "exit 23")
-	failed, err := goManager.Exec(ctx, &mngrv1.ExecRequest{Id: goID, ShellCommand: "exit 23"})
-	if err != nil || failed.GetExitCode() != 23 {
-		t.Fatalf("Go should return the subprocess status: %v, %v", failed, err)
-	}
-	python.invoke(t, 0, mngrv1.PythonCommand_PYTHON_COMMAND_STOP, name, "--format", "json")
-	if _, err := goManager.Stop(ctx, &mngrv1.StopRequest{Id: goID}); err != nil {
-		t.Fatal(err)
-	}
-	compareAgentLists(t, python, goManager)
-	python.invoke(t, 0, mngrv1.PythonCommand_PYTHON_COMMAND_START, name, "--no-connect", "--no-resume", "--format", "json")
-	if _, err := goManager.Start(ctx, &mngrv1.StartRequest{Id: goID}); err != nil {
-		t.Fatal(err)
-	}
-	compareAgentLists(t, python, goManager)
-	python.invoke(t, 0, mngrv1.PythonCommand_PYTHON_COMMAND_DESTROY, name, "--force", "--format", "json")
-	if _, err := goManager.Destroy(ctx, &mngrv1.DestroyRequest{Id: goID, Force: true}); err != nil {
-		t.Fatal(err)
-	}
-	compareAgentLists(t, python, goManager)
-	python.invoke(t, 1, mngrv1.PythonCommand_PYTHON_COMMAND_STOP, name)
-	if _, err := goManager.Stop(ctx, &mngrv1.StopRequest{Id: goID}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("Go stop after destroy: %v", err)
-	}
+	gomega.RegisterFailHandler(ginkgo.Fail)
+	ginkgo.RunSpecs(t, "Python command lifecycle parity")
 }
 
-func compareAgentLists(t *testing.T, python pythonFixture, manager *Service) {
-	t.Helper()
+var _ = ginkgo.Describe("Python command lifecycle", func() {
+	ginkgo.It("matches local Go agent identity, output, and state transitions", func(ctx ginkgo.SpecContext) {
+		python := newPythonFixture(ctx)
+		local := NewLocalProvider()
+		ginkgo.DeferCleanup(local.Close, ginkgo.NodeTimeout(5*time.Second))
+		provider := NewMockParityProvider(gomock.NewController(ginkgo.GinkgoT()))
+		// Verify typed dispatch while exercising the real provider on every call.
+		provider.EXPECT().Name().Return(local.Name()).AnyTimes()
+		provider.EXPECT().List(gomock.Any(), parityRequest(&mngrv1.ListRequest{Provider: "local"})).DoAndReturn(local.List).Times(4)
+		goManager, err := New(provider)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		ginkgo.DeferCleanup(goManager.Close, ginkgo.NodeTimeout(5*time.Second))
+
+		ginkgo.By("creating an agent, rejecting duplicate creation, and reusing the same identity")
+		name := "contract-fixture"
+		request := &mngrv1.CreateRequest{Name: name, AgentType: "command", Workspace: python.dir, Command: []string{"sleep", "150"}}
+		provider.EXPECT().Create(gomock.Any(), parityRequest(request)).DoAndReturn(local.Create).Times(2)
+		goAgent, err := goManager.Create(ctx, request)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		createArgs := []string{name, "--type", "command", "--no-connect", "--no-ensure-clean", "--format", "json", "--", "sleep", "150"}
+		pythonCreated := python.invoke(ctx, 0, mngrv1.PythonCommand_PYTHON_COMMAND_CREATE, createArgs...)
+		var pythonAgent, reused struct {
+			ID string `json:"agent_id"`
+		}
+		gomega.Expect(json.Unmarshal(pythonCreated.GetStdout(), &pythonAgent)).To(gomega.Succeed())
+		gomega.Expect(pythonAgent.ID).NotTo(gomega.BeEmpty())
+		compareAgentLists(ctx, python, goManager)
+		python.invoke(ctx, 1, mngrv1.PythonCommand_PYTHON_COMMAND_CREATE, createArgs...)
+		_, err = goManager.Create(ctx, request)
+		gomega.Expect(err).To(gomega.MatchError(ErrConflict))
+		pythonReuse := python.invoke(ctx, 0, mngrv1.PythonCommand_PYTHON_COMMAND_CREATE, append([]string{"--reuse"}, createArgs...)...)
+		gomega.Expect(json.Unmarshal(pythonReuse.GetStdout(), &reused)).To(gomega.Succeed())
+		gomega.Expect(reused.ID).To(gomega.Equal(pythonAgent.ID))
+		reuse := &mngrv1.CreateRequest{Name: name, Reuse: true}
+		provider.EXPECT().Create(gomock.Any(), parityRequest(reuse)).DoAndReturn(local.Create)
+		goReuse, err := goManager.Create(ctx, reuse)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		gomega.Expect(goReuse.GetId()).To(gomega.Equal(goAgent.GetId()))
+
+		ginkgo.By("checking command output and each interface's exit status")
+		goID := goAgent.GetId()
+		command := "printf '%s' 'mngr contract output'"
+		execute := &mngrv1.ExecRequest{Id: goID, ShellCommand: command}
+		provider.EXPECT().Exec(gomock.Any(), parityRequest(execute)).DoAndReturn(local.Exec)
+		goExec, err := goManager.Exec(ctx, execute)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		gomega.Expect(goExec.GetStdout()).NotTo(gomega.BeEmpty())
+		pythonExec := python.invoke(ctx, 0, mngrv1.PythonCommand_PYTHON_COMMAND_EXEC, name, command)
+		gomega.Expect(string(pythonExec.GetStdout())).To(gomega.HavePrefix(string(goExec.GetStdout())))
+		python.invoke(ctx, 1, mngrv1.PythonCommand_PYTHON_COMMAND_EXEC, name, "exit 23")
+		failedExec := &mngrv1.ExecRequest{Id: goID, ShellCommand: "exit 23"}
+		provider.EXPECT().Exec(gomock.Any(), parityRequest(failedExec)).DoAndReturn(local.Exec)
+		failed, err := goManager.Exec(ctx, failedExec)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		gomega.Expect(failed.GetExitCode()).To(gomega.Equal(int32(23)))
+
+		ginkgo.By("stopping, restarting, and destroying the agent")
+		stop := &mngrv1.StopRequest{Id: goID}
+		provider.EXPECT().Stop(gomock.Any(), parityRequest(stop)).DoAndReturn(local.Stop).Times(2)
+		python.invoke(ctx, 0, mngrv1.PythonCommand_PYTHON_COMMAND_STOP, name, "--format", "json")
+		_, err = goManager.Stop(ctx, stop)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		compareAgentLists(ctx, python, goManager)
+		start := &mngrv1.StartRequest{Id: goID}
+		provider.EXPECT().Start(gomock.Any(), parityRequest(start)).DoAndReturn(local.Start)
+		python.invoke(ctx, 0, mngrv1.PythonCommand_PYTHON_COMMAND_START, name, "--no-connect", "--no-resume", "--format", "json")
+		_, err = goManager.Start(ctx, start)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		compareAgentLists(ctx, python, goManager)
+		destroy := &mngrv1.DestroyRequest{Id: goID, Force: true}
+		provider.EXPECT().Destroy(gomock.Any(), parityRequest(destroy)).DoAndReturn(local.Destroy)
+		python.invoke(ctx, 0, mngrv1.PythonCommand_PYTHON_COMMAND_DESTROY, name, "--force", "--format", "json")
+		_, err = goManager.Destroy(ctx, destroy)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		compareAgentLists(ctx, python, goManager)
+		python.invoke(ctx, 1, mngrv1.PythonCommand_PYTHON_COMMAND_STOP, name)
+		_, err = goManager.Stop(ctx, stop)
+		gomega.Expect(err).To(gomega.MatchError(ErrNotFound))
+	})
+})
+
+func parityRequest[T proto.Message](expected T) gomock.Matcher {
+	snapshot := proto.CloneOf(expected)
+	return gomock.Cond(func(actual T) bool { return proto.Equal(actual, snapshot) })
+}
+
+func compareAgentLists(ctx ginkgo.SpecContext, python pythonFixture, manager *Service) {
+	ginkgo.GinkgoHelper()
 	var result struct {
 		Agents []struct {
 			Name  string `json:"name"`
@@ -183,19 +205,16 @@ func compareAgentLists(t *testing.T, python pythonFixture, manager *Service) {
 			Type  string `json:"type"`
 		} `json:"agents"`
 	}
-	observed := python.invoke(t, 0, mngrv1.PythonCommand_PYTHON_COMMAND_LIST, "--provider", "local", "--format", "json")
-	if err := json.Unmarshal(observed.GetStdout(), &result); err != nil {
-		t.Fatal(err)
-	}
-	agents, err := manager.List(t.Context(), &mngrv1.ListRequest{Provider: "local"})
-	if err != nil || len(agents.GetAgents()) != len(result.Agents) {
-		t.Fatalf("list membership differs: Go %v (%v), Python %v", agents, err, result.Agents)
-	}
+	observed := python.invoke(ctx, 0, mngrv1.PythonCommand_PYTHON_COMMAND_LIST, "--provider", "local", "--format", "json")
+	gomega.Expect(json.Unmarshal(observed.GetStdout(), &result)).To(gomega.Succeed())
+	agents, err := manager.List(ctx, &mngrv1.ListRequest{Provider: "local"})
+	gomega.Expect(err).NotTo(gomega.HaveOccurred())
+	gomega.Expect(agents.GetAgents()).To(gomega.HaveLen(len(result.Agents)))
 	for index, agent := range agents.GetAgents() {
 		expected := result.Agents[index]
 		state := strings.TrimPrefix(agent.GetState().String(), "AGENT_STATE_")
-		if agent.GetName() != expected.Name || state != expected.State || agent.GetAgentType() != expected.Type {
-			t.Fatalf("agent differs: Go %v, Python %v", agent, expected)
-		}
+		gomega.Expect(agent.GetName()).To(gomega.Equal(expected.Name))
+		gomega.Expect(state).To(gomega.Equal(expected.State), "state of %s", expected.Name)
+		gomega.Expect(agent.GetAgentType()).To(gomega.Equal(expected.Type), "type of %s", expected.Name)
 	}
 }

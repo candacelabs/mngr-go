@@ -60,6 +60,9 @@ Repository = "https://github.com/imbue-ai/mngr"
 [project.scripts]
 mngr = "imbue.mngr.main:cli"
 
+[project.entry-points.mngr]
+agentmanagement = "imbue.mngr.plugins.agentmanagement"
+
 [project.entry-points.resource_guards]
 mngr = "imbue.mngr.register_guards:register_mngr_guards"
 

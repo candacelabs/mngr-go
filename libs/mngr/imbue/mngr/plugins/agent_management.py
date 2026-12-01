@@ -127,7 +127,7 @@ def _handle(request: object, tools: list[dict[str, Any]], tool_names: set[str]) 
         result = {
             "protocolVersion": version,
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "mngr-agentmanagement", "version": "1.0.0"},
+            "serverInfo": {"name": "mngr-agent_management", "version": "1.0.0"},
         }
     elif method == "ping":
         result = {}

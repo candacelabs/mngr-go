@@ -9,11 +9,13 @@ mngr --version
 ```
 
 Make sure the Nix profile's `bin` directory is on the PATH inherited by Codex.
-From the same repository root, install the plugin and start Codex.
+From the same repository root, register the marketplace bundled in the Nix
+package, install the plugin, and start Codex.
 
 ```sh
-codex plugin marketplace add .
-codex plugin add agentmanagement@mngr
+mngr_package=$(nix build .#mngr --no-link --print-out-paths)
+codex plugin marketplace add "$mngr_package/share/mngr"
+codex plugin add agent_management@mngr
 codex
 ```
 

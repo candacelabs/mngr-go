@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "agentmanagement": {
+    "agent_management": {
       "command": "mngr",
       "args": ["agent-management-mcp"],
       "env_vars": ["MNGR_ROOT_NAME", "MNGR_HOST_DIR", "MNGR_PREFIX", "MNGR_HEADLESS"]

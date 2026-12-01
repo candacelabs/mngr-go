@@ -15,7 +15,7 @@
         default = mngr;
         inherit mngr;
       };
-      checks.${system}.agentmanagement = import ./nix/agentmanagement-check.nix {
+      checks.${system}.agent_management = import ./nix/agent_management_check.nix {
         inherit pkgs mngr;
       };
     };

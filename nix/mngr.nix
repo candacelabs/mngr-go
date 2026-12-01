@@ -2,6 +2,7 @@
 let
   inherit (pkgs) lib;
   sourceRoot = ../.;
+  pluginRoot = sourceRoot + "/.agents/plugins";
   version = (lib.importTOML (sourceRoot + "/libs/mngr/pyproject.toml")).project.version;
 
   fetchTool =
@@ -87,4 +88,6 @@ pkgs.runCommand "mngr-${version}" {
   mkdir -p "$out/bin" "$out/share/licenses/mngr"
   makeWrapper ${venv}/bin/mngr "$out/bin/mngr" --prefix PATH : ${runtimePath}
   install -m 644 ${sourceRoot}/LICENSE "$out/share/licenses/mngr/"
+  install -Dm644 ${pluginRoot}/marketplace.json "$out/share/mngr/.agents/plugins/marketplace.json"
+  cp -r ${pluginRoot}/agent_management "$out/share/mngr/.agents/plugins/"
 ''

@@ -1,5 +1,5 @@
 {
-  "name": "agentmanagement",
+  "name": "agent_management",
   "version": "1.0.0",
   "description": "Manage agents using the locally installed mngr CLI and its native plugins.",
   "mcpServers": "./.mcp.json"

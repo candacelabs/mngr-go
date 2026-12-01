@@ -11,7 +11,7 @@ import click
 import pytest
 from click.testing import CliRunner
 
-from imbue.mngr.plugins.agentmanagement import agent_management_mcp
+from imbue.mngr.plugins.agent_management import agent_management_mcp
 from imbue.mngr.utils.testing import tmux_session_cleanup
 
 

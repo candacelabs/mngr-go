@@ -1,5 +1,5 @@
 { pkgs, mngr }:
-pkgs.runCommand "mngr-agentmanagement" {
+pkgs.runCommand "mngr-agent_management" {
   nativeBuildInputs = [ pkgs.git pkgs.jq pkgs.tmux ];
 } ''
   export HOME="$TMPDIR/home"
@@ -39,7 +39,7 @@ pkgs.runCommand "mngr-agentmanagement" {
     (map(.id) == [1, 2, 3, 4, 5, 6, 7, 8])
     and all(.[]; .jsonrpc == "2.0" and has("result") and (has("error") | not))
     and (.[0].result | .protocolVersion == "2025-11-25"
-         and .serverInfo.name == "mngr-agentmanagement"
+         and .serverInfo.name == "mngr-agent_management"
          and (.capabilities | has("tools")))
     and (.[1].result.tools |
          (map(.name) | sort) == [

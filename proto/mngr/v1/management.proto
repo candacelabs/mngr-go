@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package mngr.v1;
+
+import "refine/refine.proto";
+
+option go_package = "github.com/candacelabs/mngr-go/proto/mngr/v1;mngrv1";
+
+// Manager defines the lifecycle shared by the Go SDK and Python mngr.
+service Manager {
+  rpc Create(CreateRequest) returns (Agent);
+  rpc List(ListRequest) returns (ListResponse);
+  rpc Inspect(InspectRequest) returns (Agent);
+  rpc Start(StartRequest) returns (Agent);
+  rpc Stop(StopRequest) returns (Agent);
+  rpc Destroy(DestroyRequest) returns (Agent);
+  rpc Exec(ExecRequest) returns (ExecResponse);
+}
+
+// AgentState follows the Python lifecycle vocabulary. Providers may return
+// UNKNOWN when they do not observe the agent's internal activity.
+enum AgentState {
+  AGENT_STATE_UNSPECIFIED = 0;
+  AGENT_STATE_STOPPED = 1;
+  AGENT_STATE_RUNNING = 2;
+  AGENT_STATE_RUNNING_BACKGROUND = 3;
+  AGENT_STATE_WAITING = 4;
+  AGENT_STATE_REPLACED = 5;
+  AGENT_STATE_RUNNING_UNKNOWN_AGENT_TYPE = 6;
+  AGENT_STATE_DONE = 7;
+  AGENT_STATE_UNKNOWN = 8;
+  AGENT_STATE_DESTROYED = 9;
+  AGENT_STATE_FAILED = 10;
+}
+
+// Agent identifies an instance in its provider. IDs are provider-owned.
+message Agent {
+  string id = 1 [(candace.refine.field) = {expr: "len(this) >= 1 && len(this) <= 1024"}];
+  string name = 2;
+  string provider = 3 [(candace.refine.field) = {expr: "len(this) >= 1 && len(this) <= 128"}];
+  string agent_type = 4;
+  AgentState state = 5;
+  string workspace = 6;
+  string host = 7;
+  map<string, string> labels = 8;
+  int32 pid = 9 [(candace.refine.field) = {expr: "this >= 0"}];
+}
+
+// CreateRequest describes a new agent and its target. An empty provider
+// selects the default. An empty name lets the provider assign it.
+message CreateRequest {
+  string name = 1 [(candace.refine.field) = {expr: "len(this) <= 256"}];
+  string provider = 2 [(candace.refine.field) = {expr: "len(this) <= 128"}];
+  string agent_type = 3 [(candace.refine.field) = {expr: "len(this) <= 128"}];
+  // The executable and arguments, preserved without shell interpolation.
+  // A provider that resolves a default command may accept an empty list.
+  repeated string command = 4;
+  string workspace = 5;
+  string host = 6;
+  map<string, string> env = 7;
+  map<string, string> labels = 8;
+  bool reuse = 9;
+  bool new_host = 10;
+}
+
+// ListRequest selects agents. An empty provider requests all providers.
+message ListRequest {
+  string provider = 1 [(candace.refine.field) = {expr: "len(this) <= 128"}];
+  repeated AgentState states = 2;
+  uint32 limit = 3;
+}
+
+message ListResponse {
+  repeated Agent agents = 1;
+}
+
+message InspectRequest {
+  string id = 1 [(candace.refine.field) = {expr: "len(this) >= 1 && len(this) <= 1024"}];
+  string provider = 2 [(candace.refine.field) = {expr: "len(this) <= 128"}];
+}
+
+message StartRequest {
+  string id = 1 [(candace.refine.field) = {expr: "len(this) >= 1 && len(this) <= 1024"}];
+  string provider = 2 [(candace.refine.field) = {expr: "len(this) <= 128"}];
+}
+
+message StopRequest {
+  string id = 1 [(candace.refine.field) = {expr: "len(this) >= 1 && len(this) <= 1024"}];
+  string provider = 2 [(candace.refine.field) = {expr: "len(this) <= 128"}];
+  string reason = 3;
+}
+
+message DestroyRequest {
+  string id = 1 [(candace.refine.field) = {expr: "len(this) >= 1 && len(this) <= 1024"}];
+  string provider = 2 [(candace.refine.field) = {expr: "len(this) <= 128"}];
+  bool force = 3;
+}
+
+message ExecRequest {
+  string id = 1 [(candace.refine.field) = {expr: "len(this) >= 1 && len(this) <= 1024"}];
+  string provider = 2 [(candace.refine.field) = {expr: "len(this) <= 128"}];
+  // Exactly one of argv or shell_command is supplied. The latter models the
+  // existing Python mngr exec shell-command argument.
+  repeated string argv = 3;
+  string shell_command = 4;
+  string workspace = 5;
+  uint32 timeout_seconds = 6;
+}
+
+message ExecResponse {
+  int32 exit_code = 1 [(candace.refine.field) = {expr: "this >= -1 && this <= 255"}];
+  bytes stdout = 2;
+  bytes stderr = 3;
+  bool stdout_truncated = 4;
+  bool stderr_truncated = 5;
+}

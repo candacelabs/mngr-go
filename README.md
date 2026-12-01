@@ -1,4 +1,11 @@
-# mngr: run any coding agent in parallel, anywhere
+# mngr-go
+
+An embeddable Go SDK for agent lifecycle management, built around a shared
+[Liquid Proto contract](proto/mngr/v1/management.proto). See the
+[Go SDK guide](mngr/README.md) for setup, provider interfaces, and Python CLI
+compatibility.
+
+## Upstream Python mngr
 
 [![GitHub Stars](https://img.shields.io/github/stars/imbue-ai/mngr?style=flat-square)](https://github.com/imbue-ai/mngr)
 [![PyPI](https://img.shields.io/pypi/v/imbue-mngr?style=flat-square)](https://pypi.org/project/imbue-mngr/)
@@ -6,9 +13,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](./LICENSE)
 [![Open Issues](https://img.shields.io/github/issues/imbue-ai/mngr?style=flat-square)](https://github.com/imbue-ai/mngr/issues)
 
-> This repository is the public mirror of Imbue's development repository: every
-> change to the open-source code is exported here automatically, with the
-> original author on each commit. Issues and pull requests are welcome here.
+> The Python implementation and its history come from
+> [Imbue's public mngr repository](https://github.com/imbue-ai/mngr).
 
 `mngr` is a Unix-style tool for managing coding agents.
 

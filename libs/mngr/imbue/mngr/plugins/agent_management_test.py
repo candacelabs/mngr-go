@@ -52,9 +52,11 @@ def test_catalog_contains_only_available_agent_commands() -> None:
 
 
 @pytest.mark.tmux
+@pytest.mark.rsync
 @pytest.mark.timeout(60)
 def test_native_agent_lifecycle_over_mcp(
     disable_remote_providers_for_subprocesses: Path,
+    temp_git_repo: Path,
     temp_host_dir: Path,
     mngr_test_prefix: str,
     mngr_test_root_name: str,
@@ -83,6 +85,7 @@ def test_native_agent_lifecycle_over_mcp(
             [sys.executable, "-c", 'from imbue.mngr.main import cli; cli(prog_name="mngr")', "agent-management-mcp"],
             input="\n".join(requests) + "\n",
             capture_output=True,
+            cwd=temp_git_repo,
             text=True,
             env=env,
             timeout=50,

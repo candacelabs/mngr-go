@@ -19,15 +19,8 @@ codex plugin add agent_management@mngr
 codex
 ```
 
-The MCP server publishes the following mngr commands.
-
-- Lifecycle and selection — `archive`, `cleanup`, `clone`, `create`, `destroy`,
-  `gc`, `label`, `limit`, `list`, `migrate`, `rename`, `start`, `stop`
-- Interaction and inspection — `ask`, `capture`, `connect`, `event`, `exec`,
-  `message`, `observe`, `transcript`
-- Workspace and state — `git`, `rsync`, `snapshot`
-- Optional native plugins — `autocompact`, `file`, `forward`, `pair`,
-  `schedule`, `usage`, `wait`
+The MCP server publishes the commands in the generated catalog that the local
+CLI has registered. The Nix package enables all 31. [Generated catalog](https://github.com/candacelabs/mngr-go/blob/main/libs/mngr/imbue/mngr/plugins/agent_management_commands.json)
 
 Each tool accepts an `argv` array containing the arguments after the command name.
 For example, call `list` with `{"argv":["--provider","local","--format","json"]}`.

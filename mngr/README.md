@@ -90,3 +90,17 @@ LIQUID_PROTO_DIR=/path/to/pinned/liquidproto \
 The Liquid Proto compiler receives the annotated descriptors. The wire bindings
 and OpenAPI use a projection that removes compile-time-only annotations, so
 consumers can link the generated messages alongside their own validators.
+
+## Declarativity
+
+The initial SDK commit added 5,820 lines. Four generated Go binding files and
+the generated Swagger document account for 3,762 lines, or 64.6%. The six
+dependency checksums in `go.sum` count toward the total. Reproduce the baseline
+with `git diff --numstat 4a067857b6^ 4a067857b6` and sum the files emitted by the
+generation script. [Initial SDK commit](https://github.com/candacelabs/mngr-go/commit/4a067857b6d99f6f9323541ff2847c0b2f01dacc)
+
+Track generated share alongside the handwritten implementation a contract
+replaces and the number of places that own the same rule. For example,
+`PythonCommand` now owns the MCP command catalog. The Python server and the
+packaged lifecycle check consume the same descriptor-derived JSON. Changing a
+command requires one declaration and regeneration.

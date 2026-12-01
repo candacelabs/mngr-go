@@ -1,8 +1,8 @@
-// Command contractgen projects build-time refinements out of runtime
-// descriptors and binds emitted errors to the SDK's public-module runtime.
+// Command contractgen prepares runtime artifacts from the mngr contracts.
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -11,6 +11,8 @@ import (
 
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
@@ -24,7 +26,7 @@ const (
 func main() {
 	log.SetFlags(0)
 	if len(os.Args) != 4 {
-		log.Fatal("usage: contractgen wire|runtime INPUT OUTPUT")
+		log.Fatal("usage: contractgen wire|runtime|agent-management-catalog INPUT OUTPUT")
 	}
 	raw, err := os.ReadFile(os.Args[2])
 	if err != nil {
@@ -33,6 +35,8 @@ func main() {
 	switch os.Args[1] {
 	case "wire":
 		raw, err = projectDescriptor(raw)
+	case "agent-management-catalog":
+		raw, err = projectAgentManagementCatalog(raw)
 	case "runtime":
 		if strings.Count(string(raw), oldRuntime) != 1 {
 			log.Fatal("generated refinement import changed")
@@ -47,6 +51,47 @@ func main() {
 	if err := os.WriteFile(os.Args[3], raw, 0o644); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func projectAgentManagementCatalog(raw []byte) ([]byte, error) {
+	var image descriptorpb.FileDescriptorSet
+	if err := proto.Unmarshal(raw, &image); err != nil {
+		return nil, err
+	}
+	files, err := protodesc.NewFiles(&image)
+	if err != nil {
+		return nil, err
+	}
+	command, err := files.FindDescriptorByName("mngr.v1.PythonCommand")
+	if err != nil {
+		return nil, err
+	}
+	enum, ok := command.(protoreflect.EnumDescriptor)
+	if !ok {
+		return nil, fmt.Errorf("PythonCommand must be an enum")
+	}
+	values := enum.Values()
+	catalog := struct {
+		GeneratedFrom string   `json:"generatedFrom"`
+		Commands      []string `json:"commands"`
+	}{GeneratedFrom: enum.ParentFile().Path()}
+	for i := 0; i < values.Len(); i++ {
+		value := values.Get(i)
+		if value.Number() == 0 {
+			continue
+		}
+		name, ok := strings.CutPrefix(string(value.Name()), "PYTHON_COMMAND_")
+		if !ok || name == "" {
+			return nil, fmt.Errorf("unexpected PythonCommand name %s", value.Name())
+		}
+		catalog.Commands = append(catalog.Commands, strings.ToLower(name))
+	}
+	slices.Sort(catalog.Commands)
+	raw, err = json.MarshalIndent(catalog, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(raw, '\n'), nil
 }
 
 func projectDescriptor(raw []byte) ([]byte, error) {

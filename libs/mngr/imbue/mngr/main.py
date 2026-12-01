@@ -330,12 +330,6 @@ except ConfigParseError as e:
 for cmd in BUILTIN_COMMANDS + PLUGIN_COMMANDS:
     apply_plugin_cli_options(cmd)
 
-# Make the native summaries available to consumers of the Click command objects.
-for command_name, command in cli.commands.items():
-    metadata = get_help_metadata(command_name)
-    if metadata is not None and not command.short_help and not command.help:
-        command.short_help = metadata.one_line_description
-
 # Populate the (process-global) topic registry now that the plugin manager is
 # fully built. At module scope -- not in create_plugin_manager, which can be
 # rebuilt (e.g. test resets) -- so it runs once per process. Then build the help

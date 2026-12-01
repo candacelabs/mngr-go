@@ -4,54 +4,24 @@ import json
 import subprocess
 import sys
 from collections.abc import Sequence
+from importlib.resources import files
 from typing import Any
 from typing import Final
 
 import click
 
 from imbue.mngr import hookimpl
+from imbue.mngr.cli.help_formatter import get_help_metadata
 
-# Resolve these from the actual CLI registration so optional commands are
-# published only when their owning plugins are installed and enabled.
-_AGENT_COMMANDS: Final = (
-    "archive",
-    "ask",
-    "autocompact",
-    "capture",
-    "cleanup",
-    "clone",
-    "connect",
-    "create",
-    "destroy",
-    "event",
-    "exec",
-    "file",
-    "forward",
-    "gc",
-    "git",
-    "label",
-    "limit",
-    "list",
-    "message",
-    "migrate",
-    "observe",
-    "pair",
-    "rename",
-    "rsync",
-    "schedule",
-    "snapshot",
-    "start",
-    "stop",
-    "transcript",
-    "usage",
-    "wait",
-)
+_CATALOG: Final = files("imbue.mngr.plugins").joinpath("agent_management_commands.json")
 _PROTOCOL_VERSIONS: Final = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 _CLI_ENTRY_POINT: Final = 'from imbue.mngr.main import cli; cli(prog_name="mngr")'
 
 
 def _tool(command_name: str, command: click.Command) -> dict[str, Any]:
     description = command.get_short_help_str(limit=160)
+    if not description and (metadata := get_help_metadata(command_name)) is not None:
+        description = metadata.one_line_description
     usage = f"Use argv as for `mngr {command_name}`."
     if description:
         if not description.endswith((".", "!", "?")):
@@ -149,9 +119,11 @@ def agent_management_mcp(ctx: click.Context) -> None:
     """Serve the mngr agent-management tools over MCP stdio."""
     root = ctx.find_root()
     assert isinstance(root.command, click.Group)
+    # Publish only contract commands whose owning plugins are enabled.
+    catalog = json.loads(_CATALOG.read_text(encoding="utf-8"))["commands"]
     commands = {
         name: command
-        for name in _AGENT_COMMANDS
+        for name in catalog
         if (command := root.command.get_command(root, name)) is not None and not command.hidden
     }
     tools = [_tool(name, command) for name, command in commands.items()]

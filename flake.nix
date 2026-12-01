@@ -17,6 +17,7 @@
       };
       checks.${system}.agent_management = import ./nix/agent_management_check.nix {
         inherit pkgs mngr;
+        catalog = ./libs/mngr/imbue/mngr/plugins/agent_management_commands.json;
       };
     };
 }

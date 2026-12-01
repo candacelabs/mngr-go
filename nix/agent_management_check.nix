@@ -1,4 +1,4 @@
-{ pkgs, mngr }:
+{ pkgs, mngr, catalog }:
 pkgs.runCommand "mngr-agent_management" {
   nativeBuildInputs = [ pkgs.git pkgs.jq pkgs.tmux ];
 } ''
@@ -35,20 +35,14 @@ pkgs.runCommand "mngr-agent_management" {
   {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"list","arguments":{"argv":["--provider","local","--format","json"]}}}
   MCP
 
-  if ! jq -es '
+  if ! jq --slurpfile catalog ${catalog} -es '
     (map(.id) == [1, 2, 3, 4, 5, 6, 7, 8])
     and all(.[]; .jsonrpc == "2.0" and has("result") and (has("error") | not))
     and (.[0].result | .protocolVersion == "2025-11-25"
          and .serverInfo.name == "mngr-agent_management"
          and (.capabilities | has("tools")))
     and (.[1].result.tools |
-         (map(.name) | sort) == [
-           "archive", "ask", "autocompact", "capture", "cleanup", "clone",
-           "connect", "create", "destroy", "event", "exec", "file", "forward",
-           "gc", "git", "label", "limit", "list", "message", "migrate", "observe",
-           "pair", "rename", "rsync", "schedule", "snapshot", "start", "stop",
-           "transcript", "usage", "wait"
-         ]
+         (map(.name) | sort) == ($catalog[0].commands | sort)
          and all(.[]; .inputSchema.properties.argv | .type == "array" and .items.type == "string"))
     and all(.[2:][]; .result.isError == false and .result.structuredContent.exit_code == 0)
     and (.[3].result.structuredContent.stdout | contains("fixture $HOME"))

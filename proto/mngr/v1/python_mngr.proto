@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package mngr.v1;
+
+import "refine/refine.proto";
+
+option go_package = "github.com/candacelabs/mngr-go/proto/mngr/v1;mngrv1";
+
+// PythonCommand names the agent management commands that existing Python mngr
+// exposes. Values 25–31 require their matching optional native plugins.
+// The Python CLI is the interpreter of each command's flags and positionals.
+enum PythonCommand {
+  PYTHON_COMMAND_UNSPECIFIED = 0;
+  PYTHON_COMMAND_ARCHIVE = 1;
+  PYTHON_COMMAND_ASK = 2;
+  PYTHON_COMMAND_CAPTURE = 3;
+  PYTHON_COMMAND_CLEANUP = 4;
+  PYTHON_COMMAND_CLONE = 5;
+  PYTHON_COMMAND_CONNECT = 6;
+  PYTHON_COMMAND_CREATE = 7;
+  PYTHON_COMMAND_DESTROY = 8;
+  PYTHON_COMMAND_EVENT = 9;
+  PYTHON_COMMAND_EXEC = 10;
+  PYTHON_COMMAND_GC = 11;
+  PYTHON_COMMAND_GIT = 12;
+  PYTHON_COMMAND_LABEL = 13;
+  PYTHON_COMMAND_LIMIT = 14;
+  PYTHON_COMMAND_LIST = 15;
+  PYTHON_COMMAND_MESSAGE = 16;
+  PYTHON_COMMAND_MIGRATE = 17;
+  PYTHON_COMMAND_OBSERVE = 18;
+  PYTHON_COMMAND_RENAME = 19;
+  PYTHON_COMMAND_RSYNC = 20;
+  PYTHON_COMMAND_SNAPSHOT = 21;
+  PYTHON_COMMAND_START = 22;
+  PYTHON_COMMAND_STOP = 23;
+  PYTHON_COMMAND_TRANSCRIPT = 24;
+  PYTHON_COMMAND_AUTOCOMPACT = 25;
+  PYTHON_COMMAND_FILE = 26;
+  PYTHON_COMMAND_FORWARD = 27;
+  PYTHON_COMMAND_PAIR = 28;
+  PYTHON_COMMAND_SCHEDULE = 29;
+  PYTHON_COMMAND_USAGE = 30;
+  PYTHON_COMMAND_WAIT = 31;
+}
+
+// PythonInvocation models the existing Python command interface, including
+// its command-owned flags, positing no transport or new Python endpoint.
+message PythonInvocation {
+  PythonCommand command = 1;
+  // Passed after the subcommand, preserving boundaries and the -- separator.
+  repeated string argv = 2;
+  // A caller-imposed deadline. Zero leaves timeout to the caller and CLI.
+  uint32 timeout_seconds = 3 [(candace.refine.field) = {expr: "this <= 86400"}];
+}
+
+// PythonResult is the process result of Python mngr. In particular, Python
+// exec's exit code reports aggregate CLI success, while ExecResponse's code
+// reports one managed subprocess's exit code.
+message PythonResult {
+  int32 cli_exit_code = 1 [(candace.refine.field) = {expr: "this >= -1 && this <= 255"}];
+  bytes stdout = 2;
+  bytes stderr = 3;
+}

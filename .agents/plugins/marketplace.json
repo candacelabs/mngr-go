@@ -1,0 +1,12 @@
+{
+  "name": "mngr",
+  "plugins": [
+    {
+      "name": "agent_management",
+      "source": {
+        "source": "local",
+        "path": "./.agents/plugins/agent_management"
+      }
+    }
+  ]
+}

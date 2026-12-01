@@ -24,6 +24,8 @@ protoc -I . -I "$LIQUID_PROTO_DIR" -I "$PROTOC_INCLUDE_DIR" \
     --plugin="protoc-gen-go-liquid=$generation_dir/protoc-gen-go-liquid" \
     --go-liquid_out="module=$module:$generation_dir" "$management" "$python"
 go run ./internal/contractgen wire "$generation_dir/liquid.pb" "$generation_dir/wire.pb"
+go run ./internal/contractgen agent-management-catalog "$generation_dir/wire.pb" \
+    libs/mngr/imbue/mngr/plugins/agent_management_commands.json
 for contract in "$management" "$python"; do
     go run ./internal/contractgen runtime "$generation_dir/${contract%.proto}_refine.pb.go" "${contract%.proto}_refine.pb.go"
 done
